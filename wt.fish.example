@@ -1,0 +1,41 @@
+# Fish shell wrapper for wt command
+# Install this to ~/.config/fish/functions/wt.fish
+# This enables automatic navigation when a worktree already exists
+#
+# To install:
+#   1. Find your wt binary path: which wt (or where it's installed)
+#   2. Replace /usr/local/bin/wt below with your actual path
+#   3. Copy this file to ~/.config/fish/functions/wt.fish
+
+function wt
+    # Find the actual wt binary (prefer the one in PATH, fallback to common locations)
+    set wt_bin (command -v wt)
+    if test -z "$wt_bin"
+        set wt_bin /usr/local/bin/wt
+    end
+    
+    # Run the actual wt command and capture both stdout and stderr
+    set output ($wt_bin $argv 2>&1)
+    set exit_code $status
+    
+    # Check for navigation command in output (look for WT_NAVIGATE: prefix)
+    set nav_line (echo $output | grep "^WT_NAVIGATE:")
+    if test -n "$nav_line"
+        # Extract the path (everything after WT_NAVIGATE:)
+        set nav_path (echo $nav_line | string replace "WT_NAVIGATE:" "")
+        if test -d "$nav_path"
+            # Navigate to the worktree
+            cd "$nav_path"
+        end
+    end
+    
+    # Print all output except the navigation command line
+    for line in $output
+        if not string match -q "WT_NAVIGATE:*" $line
+            echo $line
+        end
+    end
+    
+    return $exit_code
+end
+

@@ -1,0 +1,71 @@
+# WorkTree (wt) Configuration
+
+# Source branch to create new branches from
+source_branch = "origin/develop"
+
+# Use a sibling directory for worktrees to avoid nesting issues and align with Cursor/IDE best practices.
+# Structure:
+#   current-repo/
+#   current-repo.worktrees/
+#     feature-branch/
+worktree_path_template = "../$PROJECT_NAME.worktrees/$BRANCH_NAME"
+
+# File copying configuration
+[copy_files]
+patterns = ["node_modules/**"]
+ignore = ["**/dist/**", "**/.git/**"]
+source = "main"  # "main" or "worktree"
+
+# Commands to run after worktree creation
+post_create = [
+  "git push -u origin $BRANCH_NAME",
+  "npm run env:decrypt",
+  "npm run local:env:usestage"
+]
+
+# Command to open editor (will be run in background)
+open_editor = "cursor ."
+
+# Automatically push branch to remote after creation
+auto_push = true
+
+# Delete branch when worktree is removed
+delete_branch_with_worktree = true
+
+# Docker Stack Configuration
+[docker]
+compose_file = "docker-compose.yml"
+main_project_name = "my-app-main"  # The project name used by the main worktree
+
+# Define services to manage ports for
+[docker.services.backend]
+port_env_var = "PORT"           # Env var in the container to set the port
+host_port_env_var = "API_PORT"  # Env var to inject the chosen host port into other services
+
+[docker.services.frontend]
+port_env_var = "PORT"
+host_port_env_var = "FRONTEND_PORT"
+
+# Stack Definition: Isolated
+# Full stack, independent data. Good for major refactors or schema changes.
+[docker.stacks.isolated]
+description = "Full stack, independent data"
+include = ["*"]                  # Start all services defined in compose
+copy_volumes = ["db_data"]       # Clone these volumes from main (requires helper container)
+auto_ports = true                # Find free ports for all exposed services
+
+# Stack Definition: Frontend Only
+# Frontend in worktree, Backend from Main. Good for UI work.
+[docker.stacks.frontend_only]
+description = "Frontend in worktree, Backend from Main"
+include = ["frontend"]           # Only start frontend in worktree
+link_to_main = ["backend", "database"]  # Inject ports/env vars from main stack for these services
+
+# Stack Definition: Backend Only
+# Backend in worktree, Shared DB. Good for API logic changes.
+[docker.stacks.backend_only]
+description = "Backend in worktree, Shared DB"
+include = ["backend"]
+link_to_main = ["database", "redis"]
+
+

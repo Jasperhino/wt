@@ -1,0 +1,39 @@
+# WorkTree (wt) Configuration for wt CLI repository
+
+# Source branch to create new branches from
+source_branch = "origin/develop"
+
+# Use a sibling directory for worktrees to avoid nesting issues and align with Cursor/IDE best practices.
+# Structure:
+#   wt/
+#   wt.worktrees/
+#     feature-branch/
+worktree_path_template = "../$PROJECT_NAME.worktrees/$BRANCH_NAME"
+
+# File copying configuration
+[copy_files]
+patterns = []
+ignore = ["**/dist/**", "**/.git/**", "**/bin/**"]
+source = "main"  # "main" or "worktree"
+
+# Commands to run after worktree creation
+post_create = [
+  "git push -u origin $BRANCH_NAME"
+]
+
+# Command to open editor (will be run in background)
+open_editor = "cursor ."
+
+# Automatically push branch to remote after creation
+auto_push = true
+
+# Delete branch when worktree is removed
+delete_branch_with_worktree = true
+
+# Note: Docker configuration is not needed for this Go CLI project
+# If you add Docker support later, uncomment and configure:
+# [docker]
+# compose_file = "docker-compose.yml"
+# main_project_name = "wt-main"
+
+
