@@ -28,9 +28,16 @@ func init() {
 }
 
 func runNuke(cmd *cobra.Command, args []string) error {
-	repoRoot, err := getRepoRoot()
+	// Get current working directory to find main repo root
+	wd, err := os.Getwd()
 	if err != nil {
-		return fmt.Errorf("failed to find repository root: %w", err)
+		return fmt.Errorf("failed to get current directory: %w", err)
+	}
+
+	// Find the main repository root (not the worktree we might be in)
+	repoRoot, err := git.GetMainRepositoryRoot(wd)
+	if err != nil {
+		return fmt.Errorf("failed to find main repository root: %w", err)
 	}
 
 	// Normalize repoRoot path for comparison

@@ -268,3 +268,38 @@ func IsWorktree(path string) bool {
 	return cmd.Run() == nil
 }
 
+// GetMainRepositoryRoot finds the main repository root, even when called from a worktree
+// It uses git rev-parse --git-common-dir to find the main repo's .git directory
+func GetMainRepositoryRoot(startDir string) (string, error) {
+	// Use git rev-parse --git-common-dir to get the main repo's .git directory
+	// This works even when in a worktree
+	cmd := exec.Command("git", "rev-parse", "--git-common-dir")
+	cmd.Dir = startDir
+	output, err := cmd.Output()
+	if err != nil {
+		// Fallback to --show-toplevel if --git-common-dir fails
+		return FindRepositoryRoot(startDir)
+	}
+	
+	gitCommonDir := strings.TrimSpace(string(output))
+	
+	// Resolve to absolute path
+	// git-common-dir might return absolute or relative path
+	var gitCommonDirAbs string
+	if filepath.IsAbs(gitCommonDir) {
+		gitCommonDirAbs = gitCommonDir
+	} else {
+		// Relative path - resolve relative to startDir
+		gitCommonDirAbs = filepath.Join(startDir, gitCommonDir)
+	}
+	
+	gitCommonDirAbs, err = filepath.Abs(gitCommonDirAbs)
+	if err != nil {
+		return "", fmt.Errorf("failed to resolve git common dir: %w", err)
+	}
+	
+	// The main repository root is the parent directory of the .git directory
+	mainRepoRoot := filepath.Dir(gitCommonDirAbs)
+	return mainRepoRoot, nil
+}
+

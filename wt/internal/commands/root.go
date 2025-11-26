@@ -17,6 +17,7 @@ var (
 	repoRoot string
 	force    bool
 	stack    string
+	version  = "dev" // Version will be set at build time via ldflags
 )
 
 // rootCmd represents the base command
@@ -34,6 +35,15 @@ Shortcuts:
 
 // Execute adds all child commands to the root command and sets flags appropriately.
 func Execute() error {
+	// Handle version flag before executing
+	args := os.Args[1:]
+	if len(args) > 0 {
+		if args[0] == "--version" || args[0] == "-v" {
+			fmt.Println(version)
+			return nil
+		}
+	}
+
 	// Set up to catch unknown command errors
 	rootCmd.SilenceErrors = true
 	rootCmd.SilenceUsage = true
@@ -77,6 +87,7 @@ func Execute() error {
 }
 
 func init() {
+	rootCmd.Version = version
 	rootCmd.PersistentFlags().StringVarP(&repoRoot, "repo", "r", "", "Repository root directory (default: current directory)")
 	rootCmd.PersistentFlags().BoolVarP(&force, "force", "f", false, "Force operation without confirmation")
 }

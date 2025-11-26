@@ -30,7 +30,7 @@ auto_push = true
 
 # Automatically switch to worktree after creation (default: true)
 # Set to false to disable auto-navigation on create
-auto_navigate = false
+auto_navigate = true
 
 # Delete branch when worktree is removed
 delete_branch_with_worktree = true
