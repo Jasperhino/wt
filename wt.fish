@@ -12,6 +12,24 @@ function wt
     else if test -f (pwd)/bin/wt
         set wt_bin (pwd)/bin/wt
     end
+
+    # Try to find binary in main repository (if in a worktree)
+    if test -z "$wt_bin" && type -q git
+        set git_common_dir (git rev-parse --git-common-dir 2>/dev/null)
+        if test -n "$git_common_dir"
+            # Handle relative paths
+            if not string match -q "/*" "$git_common_dir"
+                set git_common_dir (pwd)/$git_common_dir
+            end
+            
+            set repo_root (dirname "$git_common_dir")
+            if test -f "$repo_root/bin/wt-dev"
+                set wt_bin "$repo_root/bin/wt-dev"
+            else if test -f "$repo_root/bin/wt"
+                set wt_bin "$repo_root/bin/wt"
+            end
+        end
+    end
     
     # If not found locally, try PATH
     if test -z "$wt_bin"

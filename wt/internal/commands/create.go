@@ -171,15 +171,19 @@ func runCreate(cmd *cobra.Command, args []string) error {
 	}
 	
 	// Output clean message
-	fmt.Printf("Creating worktree for branch '%s' at %s and switching to it\n", branchName, worktreePath)
+	fmt.Printf("Created worktree for branch '%s' at %s\n", branchName, worktreePath)
 	
-	// Output shell command to stdout LAST (so wrapper can extract it)
-	// This allows: eval $(wt create my-branch) to work natively
-	shellCmd := utils.GetShellCommand(worktreePath)
-	fmt.Println(shellCmd)
-	
-	// Also output to stderr for backward compatibility with wrapper
-	fmt.Fprintf(os.Stderr, "WT_NAVIGATE:%s\n", worktreePath)
+	// Auto-navigate if configured
+	if cfg.AutoNavigate {
+		fmt.Printf("Switching to worktree...\n")
+		// Output shell command to stdout LAST (so wrapper can extract it)
+		// This allows: eval $(wt create my-branch) to work natively
+		shellCmd := utils.GetShellCommand(worktreePath)
+		fmt.Println(shellCmd)
+		
+		// Also output to stderr for backward compatibility with wrapper
+		fmt.Fprintf(os.Stderr, "WT_NAVIGATE:%s\n", worktreePath)
+	}
 	
 	return nil
 }

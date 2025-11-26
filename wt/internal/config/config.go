@@ -16,6 +16,7 @@ type Config struct {
 	PostCreate            []string          `toml:"post_create"`
 	EditorCommand         string            `toml:"editor_command"`
 	AutoPush              bool              `toml:"auto_push"`
+	AutoNavigate          bool              `toml:"auto_navigate"` // Auto-switch to worktree after create
 	DeleteBranchWithWorktree bool          `toml:"delete_branch_with_worktree"`
 	Docker                DockerConfig      `toml:"docker"`
 }
@@ -60,6 +61,16 @@ func LoadConfig(repoRoot string) (*Config, error) {
 	}
 
 	var config Config
+	
+	// Check if auto_navigate key exists in raw TOML for proper default handling
+	var rawData map[string]interface{}
+	autoNavigateSet := false
+	if err := toml.Unmarshal(data, &rawData); err == nil {
+		if _, exists := rawData["auto_navigate"]; exists {
+			autoNavigateSet = true
+		}
+	}
+	
 	if err := toml.Unmarshal(data, &config); err != nil {
 		return nil, fmt.Errorf("failed to parse config file: %w", err)
 	}
@@ -73,6 +84,10 @@ func LoadConfig(repoRoot string) (*Config, error) {
 	}
 	if config.Docker.ComposeFile == "" {
 		config.Docker.ComposeFile = "docker-compose.yml"
+	}
+	// Default auto_navigate to true for backward compatibility if not explicitly set
+	if !autoNavigateSet {
+		config.AutoNavigate = true
 	}
 	
 	// Debug: Print config values to verify loading

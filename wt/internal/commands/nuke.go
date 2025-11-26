@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -49,7 +50,7 @@ func runNuke(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
-	// Filter out the original repository (main worktree) - we'll delete all others
+	// Filter out the original repository - we'll delete all worktrees
 	var worktreesToRemove []git.WorktreeInfo
 
 	for _, wt := range worktrees {
@@ -144,19 +145,53 @@ func runNuke(cmd *cobra.Command, args []string) error {
 }
 
 func switchToOriginalRepo(repoRoot string) error {
-	// Get the current branch from the original repository
-	mainBranch, err := git.GetCurrentBranch(repoRoot)
-	if err != nil {
-		// If we can't get the branch, that's okay - we'll just navigate there
-		fmt.Printf("\nSwitching to original repository...\n")
+	// Try to get default branch from config first
+	cfg, _ := config.LoadConfig(repoRoot)
+	var defaultBranch string
+	var err error
+
+	if cfg != nil && cfg.SourceBranch != "" {
+		// Extract branch name from source_branch (remove origin/ prefix if present)
+		sourceBranch := cfg.SourceBranch
+		if strings.HasPrefix(sourceBranch, "origin/") {
+			defaultBranch = strings.TrimPrefix(sourceBranch, "origin/")
+		} else {
+			defaultBranch = sourceBranch
+		}
+		// Verify the branch exists locally
+		cmd := exec.Command("git", "show-ref", "--verify", "--quiet", "refs/heads/"+defaultBranch)
+		cmd.Dir = repoRoot
+		if cmd.Run() != nil {
+			// Branch doesn't exist locally, try to get from git
+			defaultBranch = ""
+		}
+	}
+
+	// If we don't have a branch from config, try to get default from git
+	if defaultBranch == "" {
+		defaultBranch, err = git.GetDefaultBranch(repoRoot)
+		if err != nil {
+			// Fallback to current branch if we can't determine default
+			defaultBranch, err = git.GetCurrentBranch(repoRoot)
+			if err != nil {
+				fmt.Printf("\nSwitching to original repository...\n")
+			} else {
+				fmt.Printf("\nSwitching to original repository (branch: %s)...\n", defaultBranch)
+			}
+		} else {
+			fmt.Printf("\nSwitching to original repository (default branch: %s)...\n", defaultBranch)
+		}
 	} else {
-		// Checkout the branch in the original repo (only if we're not already on it)
-		fmt.Printf("\nSwitching to original repository (branch: %s)...\n", mainBranch)
-		if err := git.CheckoutBranch(repoRoot, mainBranch); err != nil {
+		fmt.Printf("\nSwitching to original repository (default branch: %s)...\n", defaultBranch)
+	}
+
+	// Checkout the default branch if we have one
+	if defaultBranch != "" {
+		if err := git.CheckoutBranch(repoRoot, defaultBranch); err != nil {
 			// If checkout fails, that's okay - we might already be on that branch
 			fmt.Printf("  Note: Could not checkout branch (might already be on it)\n")
 		} else {
-			fmt.Println("✓ Switched to original branch")
+			fmt.Printf("  ✓ Switched to default branch '%s'\n", defaultBranch)
 		}
 	}
 

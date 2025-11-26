@@ -196,6 +196,44 @@ func GetCurrentBranch(repoRoot string) (string, error) {
 	return strings.TrimSpace(string(output)), nil
 }
 
+// GetDefaultBranch returns the default branch name for the repository
+// Tries multiple methods: git symbolic-ref, init.defaultBranch config, or common defaults
+func GetDefaultBranch(repoRoot string) (string, error) {
+	// Try git symbolic-ref refs/remotes/origin/HEAD first
+	cmd := exec.Command("git", "symbolic-ref", "refs/remotes/origin/HEAD")
+	cmd.Dir = repoRoot
+	output, err := cmd.Output()
+	if err == nil {
+		ref := strings.TrimSpace(string(output))
+		// Extract branch name from refs/remotes/origin/main or similar
+		if strings.HasPrefix(ref, "refs/remotes/origin/") {
+			return strings.TrimPrefix(ref, "refs/remotes/origin/"), nil
+		}
+	}
+
+	// Try git config init.defaultBranch
+	cmd = exec.Command("git", "config", "--get", "init.defaultBranch")
+	cmd.Dir = repoRoot
+	output, err = cmd.Output()
+	if err == nil {
+		branch := strings.TrimSpace(string(output))
+		if branch != "" {
+			return branch, nil
+		}
+	}
+
+	// Try common defaults: main, master, develop
+	for _, branch := range []string{"main", "master", "develop"} {
+		cmd = exec.Command("git", "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
+		cmd.Dir = repoRoot
+		if cmd.Run() == nil {
+			return branch, nil
+		}
+	}
+
+	return "", fmt.Errorf("could not determine default branch")
+}
+
 // CheckoutBranch checks out a branch in the given directory
 func CheckoutBranch(repoRoot, branchName string) error {
 	cmd := exec.Command("git", "checkout", branchName)

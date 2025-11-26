@@ -1,0 +1,277 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jasper/wt/internal/utils"
+)
+
+type testConfig struct {
+	AutoNavigate  bool
+	EditorCommand string
+}
+
+type testRepo struct {
+	dir           string
+	resolvedDir   string
+	worktreesRoot string
+}
+
+func (r testRepo) worktreePath(branch string) string {
+	sanitized := utils.SanitizeBranchNameForPath(branch)
+	return filepath.Join(r.worktreesRoot, sanitized)
+}
+
+func (r testRepo) repoPathForOutput() string {
+	if r.resolvedDir != "" {
+		return r.resolvedDir
+	}
+	return r.dir
+}
+
+func TestCreateWithAutoNavigate(t *testing.T) {
+	bin := buildWTBinary(t)
+	repo := setupTestRepo(t)
+	configureRepo(t, repo, testConfig{AutoNavigate: true})
+
+	branch := "feature/auto-nav"
+	stdout, stderr := runWT(t, bin, repo, "create", branch)
+
+	expectedPath := repo.worktreePath(branch)
+	assertPathExists(t, expectedPath)
+	expectContains(t, stdout, fmt.Sprintf("cd '%s'", expectedPath))
+	expectContains(t, stderr, fmt.Sprintf("WT_NAVIGATE:%s", expectedPath))
+}
+
+func TestCreateWithoutAutoNavigate(t *testing.T) {
+	bin := buildWTBinary(t)
+	repo := setupTestRepo(t)
+	configureRepo(t, repo, testConfig{AutoNavigate: false})
+
+	stdout, stderr := runWT(t, bin, repo, "create", "feature/no-auto")
+
+	if strings.Contains(stdout, "cd '") {
+		t.Fatalf("expected no auto-switch output, got stdout:\n%s", stdout)
+	}
+	if strings.Contains(stderr, "WT_NAVIGATE:") {
+		t.Fatalf("expected no WT_NAVIGATE marker, got stderr:\n%s", stderr)
+	}
+}
+
+func TestCdCreatesAndNavigatesWorktree(t *testing.T) {
+	bin := buildWTBinary(t)
+	repo := setupTestRepo(t)
+	configureRepo(t, repo, testConfig{AutoNavigate: false})
+
+	branch := "feature/cd"
+	stdout, stderr := runWT(t, bin, repo, "cd", branch)
+	expectedPath := repo.worktreePath(branch)
+	assertPathExists(t, expectedPath)
+	expectContains(t, stdout, fmt.Sprintf("cd '%s'", expectedPath))
+	expectContains(t, stderr, fmt.Sprintf("WT_NAVIGATE:%s", expectedPath))
+
+	// Running again should navigate without error
+	stdout, stderr = runWT(t, bin, repo, "cd", branch)
+	expectContains(t, stdout, fmt.Sprintf("cd '%s'", expectedPath))
+	expectContains(t, stderr, fmt.Sprintf("WT_NAVIGATE:%s", expectedPath))
+}
+
+func TestCreateRunsEditorCommand(t *testing.T) {
+	bin := buildWTBinary(t)
+	repo := setupTestRepo(t)
+	logPath := filepath.Join(repo.dir, "editor.log")
+	configureRepo(t, repo, testConfig{
+		AutoNavigate:  true,
+		EditorCommand: fmt.Sprintf("sh -c 'echo $1 >> %s' sh", logPath),
+	})
+
+	branch := "feature/editor"
+	stdout, stderr := runWT(t, bin, repo, "create", branch)
+	expectedPath := repo.worktreePath(branch)
+	assertPathExists(t, expectedPath)
+	expectContains(t, stdout, fmt.Sprintf("cd '%s'", expectedPath))
+	expectContains(t, stderr, fmt.Sprintf("WT_NAVIGATE:%s", expectedPath))
+
+	waitForFileContains(t, logPath, expectedPath, 2*time.Second)
+}
+
+func TestAtCommandSwitchesToConfiguredDefaultBranch(t *testing.T) {
+	bin := buildWTBinary(t)
+	repo := setupTestRepo(t)
+	configureRepo(t, repo, testConfig{AutoNavigate: true})
+
+	// Move to a different branch to ensure wt @ switches back
+	runGit(t, repo.dir, "checkout", "-b", "feature/temp")
+
+	stdout, stderr := runWT(t, bin, repo, "@")
+	repoPath := repo.repoPathForOutput()
+	expectContains(t, stdout, fmt.Sprintf("cd '%s'", repoPath))
+	expectContains(t, stderr, fmt.Sprintf("WT_NAVIGATE:%s", repoPath))
+
+	current := currentBranch(t, repo.dir)
+	if current != "main" {
+		t.Fatalf("expected to be on main after wt @, got %s", current)
+	}
+}
+
+func buildWTBinary(t *testing.T) string {
+	t.Helper()
+	binDir := t.TempDir()
+	binPath := filepath.Join(binDir, "wt-test")
+	cmd := exec.Command("go", "build", "-o", binPath, "./cmd/wt")
+	cmd.Dir = moduleRoot(t)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("failed to build wt binary: %v\n%s", err, string(output))
+	}
+	return binPath
+}
+
+func setupTestRepo(t *testing.T) testRepo {
+	t.Helper()
+	baseDir := t.TempDir()
+	repoDir := filepath.Join(baseDir, "repo")
+	if err := os.MkdirAll(repoDir, 0o755); err != nil {
+		t.Fatalf("failed to create repo dir: %v", err)
+	}
+
+	runGit(t, repoDir, "init", "-b", "main")
+	runGit(t, repoDir, "config", "user.email", "wt-tests@example.com")
+	runGit(t, repoDir, "config", "user.name", "WT Tests")
+
+	if err := os.WriteFile(filepath.Join(repoDir, "README.md"), []byte("test"), 0o644); err != nil {
+		t.Fatalf("failed to write initial file: %v", err)
+	}
+	runGit(t, repoDir, "add", "README.md")
+	runGit(t, repoDir, "commit", "-m", "init")
+
+	resolvedRepoDir, err := filepath.EvalSymlinks(repoDir)
+	if err != nil {
+		resolvedRepoDir = repoDir
+	}
+
+	return testRepo{
+		dir:           repoDir,
+		resolvedDir:   resolvedRepoDir,
+		worktreesRoot: resolvedRepoDir + ".worktrees",
+	}
+}
+
+func configureRepo(t *testing.T, repo testRepo, cfg testConfig) {
+	t.Helper()
+	if cfg.EditorCommand == "" {
+		cfg.EditorCommand = ""
+	}
+
+	configContents := fmt.Sprintf(`# Auto-generated by tests
+source_branch = "origin/main"
+worktree_path_template = "$REPO_ROOT.worktrees/$BRANCH_NAME_SANITIZED"
+auto_push = false
+auto_navigate = %t
+delete_branch_with_worktree = false
+post_create = []
+editor_command = %q
+
+[copy_files]
+patterns = []
+ignore = []
+source = "main"
+`, cfg.AutoNavigate, cfg.EditorCommand)
+
+	if err := os.WriteFile(filepath.Join(repo.dir, "wt.toml"), []byte(configContents), 0o644); err != nil {
+		t.Fatalf("failed to write wt.toml: %v", err)
+	}
+}
+
+func runWT(t *testing.T, bin string, repo testRepo, args ...string) (string, string) {
+	t.Helper()
+	cmd := exec.Command(bin, args...)
+	cmd.Dir = repo.dir
+	env := append(os.Environ(), "SHELL=/bin/bash")
+	// Ensure git does not pick up user/global config that might prompt for input
+	env = append(env,
+		fmt.Sprintf("GIT_CONFIG_GLOBAL=%s", os.DevNull),
+		fmt.Sprintf("GIT_CONFIG_SYSTEM=%s", os.DevNull),
+	)
+	cmd.Env = env
+
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("wt %v failed: %v\nstdout:\n%s\nstderr:\n%s", args, err, stdout.String(), stderr.String())
+	}
+
+	return stdout.String(), stderr.String()
+}
+
+func runGit(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	env := append(os.Environ(),
+		fmt.Sprintf("GIT_CONFIG_GLOBAL=%s", os.DevNull),
+		fmt.Sprintf("GIT_CONFIG_SYSTEM=%s", os.DevNull),
+	)
+	cmd.Env = env
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v failed: %v\n%s", args, err, string(output))
+	}
+}
+
+func currentBranch(t *testing.T, dir string) string {
+	t.Helper()
+	cmd := exec.Command("git", "rev-parse", "--abbrev-ref", "HEAD")
+	cmd.Dir = dir
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("failed to get current branch: %v\n%s", err, string(output))
+	}
+	return strings.TrimSpace(string(output))
+}
+
+func waitForFileContains(t *testing.T, path, substr string, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		data, err := os.ReadFile(path)
+		if err == nil && strings.Contains(string(data), substr) {
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %q to contain %q", path, substr)
+}
+
+func assertPathExists(t *testing.T, path string) {
+	t.Helper()
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("expected path to exist: %s (err: %v)", path, err)
+	}
+}
+
+func expectContains(t *testing.T, haystack, needle string) {
+	t.Helper()
+	if !strings.Contains(haystack, needle) {
+		t.Fatalf("expected %q to contain %q\nactual: %s", haystack, needle, haystack)
+	}
+}
+
+func moduleRoot(t *testing.T) string {
+	t.Helper()
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatalf("failed to determine module root")
+	}
+	return filepath.Dir(file)
+}

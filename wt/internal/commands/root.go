@@ -37,7 +37,7 @@ func Execute() error {
 	// Set up to catch unknown command errors
 	rootCmd.SilenceErrors = true
 	rootCmd.SilenceUsage = true
-	
+
 	err := rootCmd.Execute()
 	if err != nil {
 		// Check if this is an "unknown command" error
@@ -50,6 +50,9 @@ func Execute() error {
 				if firstArg == "--help" || firstArg == "-h" || firstArg == "help" {
 					return rootCmd.Help()
 				}
+				if firstArg == "@" {
+					return navigateToMainWorktree()
+				}
 				// Check if it's a known command
 				knownCommands := map[string]bool{
 					"list":       true,
@@ -59,6 +62,7 @@ func Execute() error {
 					"cd":         true,
 					"create":     true,
 					"completion": true,
+					"nuke":       true,
 				}
 				if !knownCommands[firstArg] {
 					// Treat as branch name - create a dummy command to pass to handleBranchCommand
@@ -82,17 +86,17 @@ func getRepoRoot() (string, error) {
 	if repoRoot != "" {
 		return repoRoot, nil
 	}
-	
+
 	wd, err := os.Getwd()
 	if err != nil {
 		return "", fmt.Errorf("failed to get current directory: %w", err)
 	}
-	
+
 	root, err := findRepoRoot(wd)
 	if err != nil {
 		return "", err
 	}
-	
+
 	return root, nil
 }
 
@@ -104,7 +108,7 @@ func findRepoRoot(startDir string) (string, error) {
 	if err == nil {
 		return strings.TrimSpace(string(output)), nil
 	}
-	
+
 	// Fallback to walking up directories
 	return utils.FindRepositoryRoot(startDir)
 }
@@ -132,7 +136,7 @@ func navigateToMainWorktree() error {
 	// Find the main worktree (matches repo root)
 	var mainWorktree *git.WorktreeInfo
 	repoRootAbs, _ := filepath.Abs(repoRoot)
-	
+
 	for _, wt := range worktrees {
 		wtPathAbs, err := filepath.Abs(wt.Path)
 		if err != nil {
@@ -146,6 +150,17 @@ func navigateToMainWorktree() error {
 
 	if mainWorktree == nil {
 		return fmt.Errorf("main worktree not found")
+	}
+
+	// If config specifies a main branch, ensure the repository is on it
+	if cfg != nil {
+		if targetBranch := getConfiguredMainBranch(cfg); targetBranch != "" {
+			if err := ensureOnBranch(repoRoot, targetBranch); err != nil {
+				fmt.Fprintf(os.Stderr, "Warning: failed to switch to default branch '%s': %v\n", targetBranch, err)
+			} else {
+				mainWorktree.Branch = targetBranch
+			}
+		}
 	}
 
 	// Use the same navigation logic as navigateToWorktree
@@ -163,6 +178,30 @@ func navigateToMainWorktree() error {
 	return navigateToWorktree(mainWorktree.Path, cfg, templateVars)
 }
 
+func getConfiguredMainBranch(cfg *config.Config) string {
+	if cfg == nil {
+		return ""
+	}
+	branch := cfg.SourceBranch
+	branch = strings.TrimPrefix(branch, "origin/")
+	branch = strings.TrimPrefix(branch, "refs/heads/")
+	return strings.TrimSpace(branch)
+}
+
+func ensureOnBranch(repoRoot, targetBranch string) error {
+	if targetBranch == "" {
+		return nil
+	}
+
+	currentBranch, err := git.GetCurrentBranch(repoRoot)
+	if err == nil && currentBranch == targetBranch {
+		return nil
+	}
+
+	fmt.Printf("Switching to default branch '%s'...\n", targetBranch)
+	return git.CheckoutBranch(repoRoot, targetBranch)
+}
+
 // runRoot handles the shortcut: if first arg is not a known command, treat as branch name
 func runRoot(cmd *cobra.Command, args []string) error {
 	if len(args) == 0 {
@@ -170,14 +209,14 @@ func runRoot(cmd *cobra.Command, args []string) error {
 		// Import list command's RunList function
 		return RunList(cmd, args)
 	}
-	
+
 	firstArg := args[0]
-	
+
 	// Special command: @ navigates to main worktree
 	if firstArg == "@" {
 		return navigateToMainWorktree()
 	}
-	
+
 	// Known commands
 	knownCommands := map[string]bool{
 		"list":       true,
@@ -192,12 +231,11 @@ func runRoot(cmd *cobra.Command, args []string) error {
 		"--help":     true,
 		"-h":         true,
 	}
-	
+
 	if knownCommands[firstArg] {
 		return cmd.Help()
 	}
-	
+
 	// Treat as branch name - check if worktree exists, if so navigate to it, otherwise create
 	return handleBranchCommand(cmd, args)
 }
-

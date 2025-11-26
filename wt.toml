@@ -28,6 +28,10 @@ editor_command = "cursor"
 # Automatically push branch to remote after creation
 auto_push = true
 
+# Automatically switch to worktree after creation (default: true)
+# Set to false to disable auto-navigation on create
+auto_navigate = false
+
 # Delete branch when worktree is removed
 delete_branch_with_worktree = true
 
