@@ -4,8 +4,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
+	"github.com/jasper/wt/internal/config"
+	"github.com/jasper/wt/internal/git"
 	"github.com/jasper/wt/internal/utils"
 	"github.com/spf13/cobra"
 )
@@ -23,8 +26,9 @@ var rootCmd = &cobra.Command{
 	Long: `WorkTree (wt) is a CLI tool for managing Git worktrees with automatic
 setup, file copying, post-create commands, and native Docker Compose stack management.
 
-Shortcut: If the first argument is not a known command (list, remove, clean, cd),
-it is treated as a branch name for creation: wt <branch>`,
+Shortcuts:
+  - wt <branch>  - Create or navigate to a worktree for the branch
+  - wt @         - Navigate to the main worktree (repo root)`,
 	RunE: runRoot,
 }
 
@@ -49,6 +53,7 @@ func Execute() error {
 				// Check if it's a known command
 				knownCommands := map[string]bool{
 					"list":       true,
+					"ls":         true, // alias for list
 					"remove":     true,
 					"clean":      true,
 					"cd":         true,
@@ -104,26 +109,90 @@ func findRepoRoot(startDir string) (string, error) {
 	return utils.FindRepositoryRoot(startDir)
 }
 
+// navigateToMainWorktree navigates to the main worktree (the one at repo root)
+func navigateToMainWorktree() error {
+	repoRoot, err := getRepoRoot()
+	if err != nil {
+		return fmt.Errorf("failed to find repository root: %w", err)
+	}
+
+	// Load config for editor opening
+	cfg, err := config.LoadConfig(repoRoot)
+	if err != nil {
+		// Config is optional for navigation
+		cfg = nil
+	}
+
+	// Get worktree info for the main repo
+	worktrees, err := git.ListWorktrees(repoRoot)
+	if err != nil {
+		return fmt.Errorf("failed to list worktrees: %w", err)
+	}
+
+	// Find the main worktree (matches repo root)
+	var mainWorktree *git.WorktreeInfo
+	repoRootAbs, _ := filepath.Abs(repoRoot)
+	
+	for _, wt := range worktrees {
+		wtPathAbs, err := filepath.Abs(wt.Path)
+		if err != nil {
+			continue
+		}
+		if wtPathAbs == repoRootAbs {
+			mainWorktree = &wt
+			break
+		}
+	}
+
+	if mainWorktree == nil {
+		return fmt.Errorf("main worktree not found")
+	}
+
+	// Use the same navigation logic as navigateToWorktree
+	var templateVars utils.TemplateVars
+	if cfg != nil {
+		projectName := utils.GetProjectName(repoRoot)
+		templateVars = utils.TemplateVars{
+			BranchName:  mainWorktree.Branch,
+			ProjectName: projectName,
+			RepoRoot:    repoRoot,
+		}
+	}
+
+	// Navigate to main worktree (path should be same as repoRoot, but use mainWorktree.Path for consistency)
+	return navigateToWorktree(mainWorktree.Path, cfg, templateVars)
+}
+
 // runRoot handles the shortcut: if first arg is not a known command, treat as branch name
 func runRoot(cmd *cobra.Command, args []string) error {
 	if len(args) == 0 {
-		return cmd.Help()
+		// No args - run list command
+		// Import list command's RunList function
+		return RunList(cmd, args)
+	}
+	
+	firstArg := args[0]
+	
+	// Special command: @ navigates to main worktree
+	if firstArg == "@" {
+		return navigateToMainWorktree()
 	}
 	
 	// Known commands
 	knownCommands := map[string]bool{
 		"list":       true,
+		"ls":         true, // alias for list
 		"remove":     true,
 		"clean":      true,
 		"cd":         true,
 		"create":     true,
 		"completion": true,
+		"nuke":       true,
 		"help":       true,
 		"--help":     true,
 		"-h":         true,
 	}
 	
-	firstArg := args[0]
 	if knownCommands[firstArg] {
 		return cmd.Help()
 	}

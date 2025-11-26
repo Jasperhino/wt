@@ -54,34 +54,49 @@ func handleBranchCommand(cmd *cobra.Command, args []string) error {
 }
 
 // navigateToWorktree changes directory to the worktree and opens the editor
-// Outputs the path to stderr in a special format that shell wrappers can detect
+// Outputs shell command to stdout that can be evaluated: eval $(wt my-branch)
 func navigateToWorktree(worktreePath string, cfg *config.Config, templateVars utils.TemplateVars) error {
-	fmt.Printf("Worktree already exists at %s\n", worktreePath)
-	fmt.Printf("Navigating to worktree...\n")
-	
-	// Output navigation command to stderr (for shell wrapper to detect and execute)
-	// Format: WT_NAVIGATE:/path/to/worktree
-	fmt.Fprintf(os.Stderr, "WT_NAVIGATE:%s\n", worktreePath)
-	
-	// Open editor if configured
+	// Open editor if configured (silently in background)
 	if cfg.OpenEditor != "" {
 		editorCmd := utils.ExpandCommand(cfg.OpenEditor, templateVars)
-		fmt.Printf("Opening editor: %s\n", editorCmd)
 		
-		// Run editor command in the worktree directory
-		cmd := exec.Command("sh", "-c", editorCmd)
-		cmd.Dir = worktreePath
-		// Don't capture stdout/stderr - let editor use terminal
-		cmd.Stdin = nil
-		
-		// Run editor in background (don't wait for it)
-		if err := cmd.Start(); err != nil {
-			fmt.Printf("Warning: Failed to start editor: %v\n", err)
-		} else {
-			// Release the process so it can continue independently
-			_ = cmd.Process.Release()
+		// Get user's shell from environment, default to fish
+		shell := os.Getenv("SHELL")
+		if shell == "" {
+			shell = "/bin/fish"
 		}
+		
+		// Run editor command using user's shell (Fish/bash/zsh)
+		// This allows shell functions/aliases/abbreviations like 'cursor' to work
+		cmd := exec.Command(shell, "-c", editorCmd)
+		cmd.Dir = worktreePath
+		// Don't capture output - let editor use terminal
+		cmd.Stdin = nil
+		cmd.Stdout = nil
+		cmd.Stderr = nil
+		
+		// Start the command in background (don't wait)
+		if err := cmd.Start(); err != nil {
+			// Silently fail - don't print warnings
+		} else {
+			// Detach the process so it doesn't become a zombie
+			go func() {
+				cmd.Wait()
+			}()
+		}
+		// Note: We don't wait for the process - it runs independently
 	}
+	
+	// Output clean message
+	fmt.Printf("Worktree already exists at %s and switching to it\n", worktreePath)
+	
+	// Output shell command to stdout LAST (so wrapper can extract it)
+	// This allows: eval $(wt my-branch) to work natively
+	shellCmd := utils.GetShellCommand(worktreePath)
+	fmt.Println(shellCmd)
+	
+	// Also output to stderr for backward compatibility with wrapper
+	fmt.Fprintf(os.Stderr, "WT_NAVIGATE:%s\n", worktreePath)
 	
 	return nil
 }

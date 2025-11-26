@@ -67,8 +67,6 @@ func runCreate(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("worktree already exists at %s", worktreePath)
 	}
 	
-	fmt.Printf("Creating worktree for branch '%s' at %s\n", branchName, worktreePath)
-	
 	// Create worktree directory
 	if err := utils.EnsureDir(filepath.Dir(worktreePath)); err != nil {
 		return fmt.Errorf("failed to create worktree directory: %w", err)
@@ -80,8 +78,6 @@ func runCreate(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to create git worktree: %w", err)
 	}
 	
-	fmt.Println("✓ Git worktree created")
-	
 	// Copy files if configured
 	if len(cfg.CopyFiles.Patterns) > 0 {
 		sourceDir := repoRoot
@@ -90,11 +86,9 @@ func runCreate(cmd *cobra.Command, args []string) error {
 			sourceDir = repoRoot
 		}
 		
-		fmt.Println("Copying files...")
 		if err := files.CopyFiles(sourceDir, worktreePath, cfg.CopyFiles.Patterns, cfg.CopyFiles.Ignore); err != nil {
 			return fmt.Errorf("failed to copy files: %w", err)
 		}
-		fmt.Println("✓ Files copied")
 	}
 	
 	// Setup Docker stack if configured
@@ -107,53 +101,69 @@ func runCreate(cmd *cobra.Command, args []string) error {
 		if err := setupDockerStack(worktreePath, cfg, &stackConfig, projectName, branchName); err != nil {
 			return fmt.Errorf("failed to setup docker stack: %w", err)
 		}
-		fmt.Printf("✓ Docker stack '%s' started\n", stackFlag)
 	}
 	
 	// Run post-create commands
 	if len(cfg.PostCreate) > 0 {
-		fmt.Println("Running post-create commands...")
 		expandedCommands := utils.ExpandCommands(cfg.PostCreate, templateVars)
 		for _, cmdStr := range expandedCommands {
-			fmt.Printf("  Running: %s\n", cmdStr)
 			if err := runCommand(worktreePath, cmdStr); err != nil {
 				return fmt.Errorf("post-create command failed: %w", err)
 			}
 		}
-		fmt.Println("✓ Post-create commands completed")
 	}
 	
 	// Auto-push if configured
 	if cfg.AutoPush {
-		fmt.Println("Pushing branch to remote...")
 		pushCmd := fmt.Sprintf("git push -u origin %s", branchName)
 		if err := runCommand(worktreePath, pushCmd); err != nil {
 			return fmt.Errorf("failed to push branch: %w", err)
 		}
-		fmt.Println("✓ Branch pushed")
 	}
 	
-	// Open editor if configured
+	// Open editor if configured (silently in background)
 	if cfg.OpenEditor != "" {
 		editorCmd := utils.ExpandCommand(cfg.OpenEditor, templateVars)
-		fmt.Printf("Opening editor: %s\n", editorCmd)
 		
-		// Run editor command in the worktree directory
-		cmd := exec.Command("sh", "-c", editorCmd)
-		cmd.Dir = worktreePath
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
-		
-		// Run editor in background (don't wait for it)
-		if err := cmd.Start(); err != nil {
-			fmt.Printf("Warning: Failed to start editor: %v\n", err)
+		// Get user's shell from environment, default to fish
+		shell := os.Getenv("SHELL")
+		if shell == "" {
+			shell = "/bin/fish"
 		}
 		
-		// Also output navigation command for shell wrapper
-		fmt.Fprintf(os.Stderr, "WT_NAVIGATE:%s\n", worktreePath)
+		// Run editor command using user's shell (Fish/bash/zsh)
+		// This allows shell functions/aliases/abbreviations like 'cursor' to work
+		cmd := exec.Command(shell, "-c", editorCmd)
+		cmd.Dir = worktreePath
+		// Detach from terminal for background execution
+		// GUI apps like Cursor will still open properly
+		cmd.Stdin = nil
+		cmd.Stdout = nil
+		cmd.Stderr = nil
+		
+		// Start the command in background (don't wait)
+		if err := cmd.Start(); err != nil {
+			// Silently fail - don't print warnings
+		} else {
+			// Detach the process so it doesn't become a zombie
+			go func() {
+				cmd.Wait()
+			}()
+		}
+		// Note: We don't wait for the process - it runs independently
 	}
 	
-	fmt.Printf("\n✓ Worktree created successfully at %s\n", worktreePath)
+	// Output clean message
+	fmt.Printf("Creating worktree for branch '%s' at %s and switching to it\n", branchName, worktreePath)
+	
+	// Output shell command to stdout LAST (so wrapper can extract it)
+	// This allows: eval $(wt create my-branch) to work natively
+	shellCmd := utils.GetShellCommand(worktreePath)
+	fmt.Println(shellCmd)
+	
+	// Also output to stderr for backward compatibility with wrapper
+	fmt.Fprintf(os.Stderr, "WT_NAVIGATE:%s\n", worktreePath)
+	
 	return nil
 }
 

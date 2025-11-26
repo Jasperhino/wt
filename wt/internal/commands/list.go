@@ -13,14 +13,20 @@ import (
 )
 
 var listCmd = &cobra.Command{
-	Use:   "list",
-	Short: "List all worktrees",
-	Long:  "List all Git worktrees for the current repository.",
-	RunE:  runList,
+	Use:     "list",
+	Aliases: []string{"ls"},
+	Short:   "List all worktrees",
+	Long:    "List all Git worktrees for the current repository.",
+	RunE:    RunList,
 }
 
 func init() {
 	rootCmd.AddCommand(listCmd)
+}
+
+// RunList is exported so it can be called from root.go
+func RunList(cmd *cobra.Command, args []string) error {
+	return runList(cmd, args)
 }
 
 func runList(cmd *cobra.Command, args []string) error {
@@ -73,8 +79,21 @@ func runList(cmd *cobra.Command, args []string) error {
 	for i, wt := range worktrees {
 		// Abbreviate home directory with ~
 		displayPath := wt.Path
-		if homeDir != "" && strings.HasPrefix(wt.Path, homeDir) {
-			displayPath = "~" + strings.TrimPrefix(wt.Path, homeDir)
+		if homeDir != "" {
+			// Normalize paths for comparison
+			normalizedPath := filepath.Clean(wt.Path)
+			normalizedHome := filepath.Clean(homeDir)
+			if strings.HasPrefix(normalizedPath, normalizedHome) {
+				relPath := strings.TrimPrefix(normalizedPath, normalizedHome)
+				// Ensure we have a leading slash after ~
+				if relPath == "" {
+					displayPath = "~"
+				} else if len(relPath) > 0 && relPath[0] == filepath.Separator {
+					displayPath = "~" + relPath
+				} else {
+					displayPath = "~/" + relPath
+				}
+			}
 		}
 		
 		// Format branch name (without colors for length calculation)
@@ -124,7 +143,7 @@ func runList(cmd *cobra.Command, args []string) error {
 	fmt.Println()
 	
 	// Print rows
-	for i, r := range rows {
+	for _, r := range rows {
 		borderColor.Print("  ")
 		pathColor.Printf("%-*s", maxPathLen, r.path)
 		borderColor.Print(" │ ")
