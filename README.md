@@ -41,11 +41,11 @@ cd wt && go install ./cmd/wt
 
 ## Quick Start
 
-1. **Create a configuration file** `.wt.toml` in your repository root:
+1. **Create a configuration file** `wt.toml` in your repository root:
 
 ```bash
-cp .wt.toml.example .wt.toml
-# Edit .wt.toml to match your project
+cp wt.toml.example wt.toml
+# Edit wt.toml to match your project
 ```
 
 2. **Create or navigate to a worktree**:
@@ -103,7 +103,7 @@ The wrapper enables automatic navigation to existing worktrees and opens your co
 
 ## Configuration
 
-See `.wt.toml.example` for a complete configuration example. Key sections:
+See `wt.toml.example` for a complete configuration example. Key sections:
 
 ### Basic Configuration
 
@@ -274,7 +274,7 @@ wt/
 │       ├── path.go
 │       └── template.go
 ├── go.mod
-├── .wt.toml.example
+├── wt.toml.example
 └── Makefile
 ```
 

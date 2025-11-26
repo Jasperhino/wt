@@ -122,32 +122,49 @@ func runCreate(cmd *cobra.Command, args []string) error {
 	}
 	
 	// Open editor if configured (silently in background)
-	if cfg.OpenEditor != "" {
-		editorCmd := utils.ExpandCommand(cfg.OpenEditor, templateVars)
+	if cfg.EditorCommand != "" {
+		// Expand command template and append worktree path (properly escaped)
+		editorCmd := utils.ExpandCommand(cfg.EditorCommand, templateVars)
+		escapedPath := utils.EscapePathForShell(worktreePath)
+		finalCmd := fmt.Sprintf("%s %s", editorCmd, escapedPath)
+		
+		// Debug logging
+		fmt.Fprintf(os.Stderr, "DEBUG: Editor command from config: '%s'\n", cfg.EditorCommand)
+		fmt.Fprintf(os.Stderr, "DEBUG: Expanded editor command: '%s'\n", editorCmd)
+		fmt.Fprintf(os.Stderr, "DEBUG: Worktree path: '%s'\n", worktreePath)
+		fmt.Fprintf(os.Stderr, "DEBUG: Escaped path: '%s'\n", escapedPath)
+		fmt.Fprintf(os.Stderr, "DEBUG: Final command: '%s'\n", finalCmd)
 		
 		// Get user's shell from environment, default to fish
 		shell := os.Getenv("SHELL")
 		if shell == "" {
 			shell = "/bin/fish"
 		}
+		fmt.Fprintf(os.Stderr, "DEBUG: Using shell: '%s'\n", shell)
 		
 		// Run editor command using user's shell (Fish/bash/zsh)
 		// This allows shell functions/aliases/abbreviations like 'cursor' to work
-		cmd := exec.Command(shell, "-c", editorCmd)
-		cmd.Dir = worktreePath
+		// Don't set cmd.Dir - let the editor open the path we pass as argument
+		cmd := exec.Command(shell, "-c", finalCmd)
 		// Detach from terminal for background execution
 		// GUI apps like Cursor will still open properly
+		// Keep stderr open so debug output is visible
 		cmd.Stdin = nil
 		cmd.Stdout = nil
-		cmd.Stderr = nil
+		// cmd.Stderr = nil  // Don't redirect stderr - we want to see debug output
 		
 		// Start the command in background (don't wait)
 		if err := cmd.Start(); err != nil {
-			// Silently fail - don't print warnings
+			fmt.Fprintf(os.Stderr, "DEBUG: Error starting editor command: %v\n", err)
 		} else {
+			fmt.Fprintf(os.Stderr, "DEBUG: Editor command started successfully (PID: %d)\n", cmd.Process.Pid)
 			// Detach the process so it doesn't become a zombie
 			go func() {
-				cmd.Wait()
+				if err := cmd.Wait(); err != nil {
+					fmt.Fprintf(os.Stderr, "DEBUG: Editor command exited with error: %v\n", err)
+				} else {
+					fmt.Fprintf(os.Stderr, "DEBUG: Editor command exited successfully\n")
+				}
 			}()
 		}
 		// Note: We don't wait for the process - it runs independently

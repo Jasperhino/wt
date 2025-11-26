@@ -12,7 +12,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
-	fmt.Printf("OpenEditor: '%s'\n", cfg.OpenEditor)
+	fmt.Printf("EditorCommand: '%s'\n", cfg.EditorCommand)
 	fmt.Printf("SourceBranch: '%s'\n", cfg.SourceBranch)
 }
 

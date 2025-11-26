@@ -16,8 +16,8 @@ import (
 
 var nukeCmd = &cobra.Command{
 	Use:   "nuke",
-	Short: "Remove all worktrees except the main one",
-	Long: `Remove all worktrees except the main repository worktree and switch back to it.
+	Short: "Remove all worktrees and switch back to the original repository",
+	Long: `Remove all worktrees and switch back to the original repository.
 This will stop Docker Compose stacks for each worktree before removal.`,
 	RunE: runNuke,
 }
@@ -49,9 +49,8 @@ func runNuke(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
-	// Separate main worktree from others
-	var mainWorktree *git.WorktreeInfo
-	var otherWorktrees []git.WorktreeInfo
+	// Filter out the original repository (main worktree) - we'll delete all others
+	var worktreesToRemove []git.WorktreeInfo
 
 	for _, wt := range worktrees {
 		wtPathAbs, err := filepath.Abs(wt.Path)
@@ -60,34 +59,28 @@ func runNuke(cmd *cobra.Command, args []string) error {
 			continue
 		}
 		
-		// Compare normalized paths
-		if wtPathAbs == repoRootAbs {
-			mainWorktree = &wt
-		} else {
-			otherWorktrees = append(otherWorktrees, wt)
+		// Only include worktrees that are NOT the original repository
+		if wtPathAbs != repoRootAbs {
+			worktreesToRemove = append(worktreesToRemove, wt)
 		}
 	}
 
-	if mainWorktree == nil {
-		return fmt.Errorf("main worktree not found (this should not happen)")
-	}
-
-	if len(otherWorktrees) == 0 {
-		fmt.Println("No additional worktrees to remove")
-		// Still switch to main worktree
-		return switchToMainWorktree(repoRoot, mainWorktree)
+	if len(worktreesToRemove) == 0 {
+		fmt.Println("No worktrees to remove")
+		// Still switch to original repository
+		return switchToOriginalRepo(repoRoot)
 	}
 
 	// Show what will be removed
-	fmt.Printf("Found %d worktree(s) to remove:\n", len(otherWorktrees))
-	for _, wt := range otherWorktrees {
+	fmt.Printf("Found %d worktree(s) to remove:\n", len(worktreesToRemove))
+	for _, wt := range worktreesToRemove {
 		fmt.Printf("  - %s (branch: %s)\n", wt.Path, wt.Branch)
 	}
-	fmt.Printf("\nMain worktree will be preserved: %s (branch: %s)\n", mainWorktree.Path, mainWorktree.Branch)
+	fmt.Printf("\nOriginal repository: %s\n", repoRoot)
 
 	// Confirm removal unless force flag is set
 	if !force {
-		fmt.Print("\nRemove all worktrees except the main one? [y/N]: ")
+		fmt.Print("\nRemove all worktrees? [y/N]: ")
 		reader := bufio.NewReader(os.Stdin)
 		response, err := reader.ReadString('\n')
 		if err != nil {
@@ -103,9 +96,9 @@ func runNuke(cmd *cobra.Command, args []string) error {
 	// Load config for Docker cleanup
 	cfg, _ := config.LoadConfig(repoRoot)
 
-	// Remove all other worktrees
+	// Remove all worktrees
 	fmt.Println("\nRemoving worktrees...")
-	for _, wt := range otherWorktrees {
+	for _, wt := range worktreesToRemove {
 		fmt.Printf("Removing worktree '%s' at %s...\n", wt.Branch, wt.Path)
 
 		// Stop Docker Compose if configured
@@ -144,40 +137,26 @@ func runNuke(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	fmt.Printf("\n✓ Removed %d worktree(s)\n", len(otherWorktrees))
+	fmt.Printf("\n✓ Removed %d worktree(s)\n", len(worktreesToRemove))
 
-	// Switch back to main worktree
-	return switchToMainWorktree(repoRoot, mainWorktree)
+	// Switch back to original repository
+	return switchToOriginalRepo(repoRoot)
 }
 
-func switchToMainWorktree(repoRoot string, mainWorktree *git.WorktreeInfo) error {
-	// Get the branch of the main worktree
-	mainBranch := mainWorktree.Branch
-	if mainBranch == "" || mainWorktree.IsDetached {
-		// If branch is empty or detached, try to get current branch from main repo
-		var err error
-		mainBranch, err = git.GetCurrentBranch(repoRoot)
-		if err != nil {
-			// If we can't get the branch, that's okay - we'll just navigate there
-			fmt.Printf("\nSwitching to main worktree...\n")
-		} else {
-			// Checkout the main branch in the main worktree (only if we're not already on it)
-			fmt.Printf("\nSwitching to main worktree (branch: %s)...\n", mainBranch)
-			if err := git.CheckoutBranch(repoRoot, mainBranch); err != nil {
-				// If checkout fails, that's okay - we might already be on that branch
-				fmt.Printf("  Note: Could not checkout branch (might already be on it)\n")
-			} else {
-				fmt.Println("✓ Switched to main branch")
-			}
-		}
+func switchToOriginalRepo(repoRoot string) error {
+	// Get the current branch from the original repository
+	mainBranch, err := git.GetCurrentBranch(repoRoot)
+	if err != nil {
+		// If we can't get the branch, that's okay - we'll just navigate there
+		fmt.Printf("\nSwitching to original repository...\n")
 	} else {
-		// We have a branch name, try to checkout
-		fmt.Printf("\nSwitching to main worktree (branch: %s)...\n", mainBranch)
+		// Checkout the branch in the original repo (only if we're not already on it)
+		fmt.Printf("\nSwitching to original repository (branch: %s)...\n", mainBranch)
 		if err := git.CheckoutBranch(repoRoot, mainBranch); err != nil {
 			// If checkout fails, that's okay - we might already be on that branch
 			fmt.Printf("  Note: Could not checkout branch (might already be on it)\n")
 		} else {
-			fmt.Println("✓ Switched to main branch")
+			fmt.Println("✓ Switched to original branch")
 		}
 	}
 
@@ -188,7 +167,7 @@ func switchToMainWorktree(repoRoot string, mainWorktree *git.WorktreeInfo) error
 	// Also output to stderr for backward compatibility with wrapper
 	fmt.Fprintf(os.Stderr, "WT_NAVIGATE:%s\n", repoRoot)
 
-	fmt.Printf("\n✓ Nuke completed - switched to main worktree at %s\n", repoRoot)
+	fmt.Printf("\n✓ Nuke completed - switched to original repository at %s\n", repoRoot)
 	return nil
 }
 

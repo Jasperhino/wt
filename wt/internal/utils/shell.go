@@ -44,19 +44,28 @@ func detectShellName() string {
 
 // escapeFishPath escapes a path for fish shell
 func escapeFishPath(path string) string {
-	// Fish doesn't need much escaping, but we should quote paths with spaces
-	if strings.Contains(path, " ") || strings.Contains(path, "(") || strings.Contains(path, ")") {
-		return "'" + strings.ReplaceAll(path, "'", "\\'") + "'"
-	}
-	return path
+	// Always quote paths to be safe, especially for editor commands
+	// Replace single quotes with escaped version
+	return "'" + strings.ReplaceAll(path, "'", "\\'") + "'"
 }
 
 // escapeBashPath escapes a path for bash/zsh
 func escapeBashPath(path string) string {
-	// Bash/zsh need quotes for paths with spaces or special chars
-	if strings.Contains(path, " ") || strings.Contains(path, "$") || strings.Contains(path, "`") {
-		return "'" + strings.ReplaceAll(path, "'", "'\"'\"'") + "'"
+	// Always quote paths to be safe, especially for editor commands
+	// Replace single quotes with escaped version
+	return "'" + strings.ReplaceAll(path, "'", "'\"'\"'") + "'"
+}
+
+// EscapePathForShell escapes a path appropriately for the current shell
+func EscapePathForShell(path string) string {
+	shell := detectShellName()
+	switch shell {
+	case "fish":
+		return escapeFishPath(path)
+	case "zsh", "bash":
+		return escapeBashPath(path)
+	default:
+		return escapeBashPath(path)
 	}
-	return path
 }
 

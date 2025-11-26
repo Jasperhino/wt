@@ -14,7 +14,7 @@ type Config struct {
 	WorktreePathTemplate  string            `toml:"worktree_path_template"`
 	CopyFiles             CopyFilesConfig   `toml:"copy_files"`
 	PostCreate            []string          `toml:"post_create"`
-	OpenEditor            string            `toml:"open_editor"`
+	EditorCommand         string            `toml:"editor_command"`
 	AutoPush              bool              `toml:"auto_push"`
 	DeleteBranchWithWorktree bool          `toml:"delete_branch_with_worktree"`
 	Docker                DockerConfig      `toml:"docker"`
@@ -50,9 +50,9 @@ type DockerStack struct {
 	AutoPorts    bool     `toml:"auto_ports"`   // Auto-find free ports
 }
 
-// LoadConfig loads configuration from .wt.toml in the repository root
+// LoadConfig loads configuration from wt.toml in the repository root
 func LoadConfig(repoRoot string) (*Config, error) {
-	configPath := filepath.Join(repoRoot, ".wt.toml")
+	configPath := filepath.Join(repoRoot, "wt.toml")
 	
 	data, err := os.ReadFile(configPath)
 	if err != nil {
@@ -76,7 +76,7 @@ func LoadConfig(repoRoot string) (*Config, error) {
 	}
 	
 	// Debug: Print config values to verify loading
-	// fmt.Fprintf(os.Stderr, "Debug: Loaded config - OpenEditor: '%s'\n", config.OpenEditor)
+	// fmt.Fprintf(os.Stderr, "Debug: Loaded config - EditorCommand: '%s'\n", config.EditorCommand)
 
 	return &config, nil
 }

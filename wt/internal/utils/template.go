@@ -8,9 +8,10 @@ import (
 
 // TemplateVars holds variables for template substitution
 type TemplateVars struct {
-	BranchName  string
-	ProjectName string
-	RepoRoot    string
+	BranchName   string
+	ProjectName  string
+	RepoRoot     string
+	WorktreePath string
 }
 
 // SanitizeBranchNameForPath replaces characters that are problematic in filesystem paths
@@ -33,6 +34,7 @@ func SubstituteTemplate(template string, vars TemplateVars) string {
 	result = strings.ReplaceAll(result, "$BRANCH_NAME_SANITIZED", sanitizedBranch)
 	result = strings.ReplaceAll(result, "$PROJECT_NAME", vars.ProjectName)
 	result = strings.ReplaceAll(result, "$REPO_ROOT", vars.RepoRoot)
+	result = strings.ReplaceAll(result, "$WORKTREE_PATH", vars.WorktreePath)
 	return result
 }
 

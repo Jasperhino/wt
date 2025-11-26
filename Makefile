@@ -14,6 +14,10 @@ build:
 install:
 	cd $(WT_DIR) && go mod tidy
 	cd $(WT_DIR) && go build -o ~/bin/wt ./cmd/wt
+	@if [ ! -f $(MAKEFILE_DIR)/wt.toml ]; then \
+		cp $(MAKEFILE_DIR)/wt.toml.example $(MAKEFILE_DIR)/wt.toml; \
+		echo "✓ Copied wt.toml.example to wt.toml"; \
+	fi
 	@echo "✓ Installed stable version to ~/bin/wt"
 
 # Test the dev version

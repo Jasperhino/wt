@@ -8,7 +8,7 @@ source_branch = "origin/develop"
 #   wt/
 #   wt.worktrees/
 #     feature-branch/
-worktree_path_template = "../$PROJECT_NAME.worktrees/$BRANCH_NAME"
+worktree_path_template = "$PROJECT_NAME.worktrees/$BRANCH_NAME"
 
 # File copying configuration
 [copy_files]
@@ -22,7 +22,8 @@ post_create = [
 ]
 
 # Command to open editor (will be run in background)
-open_editor = "cursor ."
+# The worktree path will be automatically appended to this command
+editor_command = "cursor"
 
 # Automatically push branch to remote after creation
 auto_push = true
@@ -34,7 +35,6 @@ delete_branch_with_worktree = true
 # If you add Docker support later, uncomment and configure:
 # [docker]
 # compose_file = "docker-compose.yml"
-# main_project_name = "wt-main"
 
 
 
